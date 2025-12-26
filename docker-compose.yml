@@ -1,0 +1,33 @@
+services:
+  web:
+    image: elixir:1.17.3
+    working_dir: /app
+    command: >
+      bash -lc "
+        mix local.hex --force &&
+        mix local.rebar --force &&
+        mix deps.get &&
+        mix assets.setup &&
+        mix phx.server
+      "
+    environment:
+      MIX_ENV: dev
+      PHX_SERVER: "true"
+      PORT: "4000"
+      # For true LAN clustering, you typically run Firefly directly on the host (not in Docker on macOS/Windows).
+      # If you do run multiple containers on the same Docker network, set a unique name + shared cookie:
+      # FIREFLY_NODE_NAME: "firefly@web"
+      # FIREFLY_COOKIE: "firefly_cookie"
+      # FIREFLY_GOSSIP_SECRET: "optional_shared_secret"
+    volumes:
+      - .:/app
+      - deps:/app/deps
+      - build:/app/_build
+    ports:
+      - "4000:4000"
+
+volumes:
+  deps:
+  build:
+
+

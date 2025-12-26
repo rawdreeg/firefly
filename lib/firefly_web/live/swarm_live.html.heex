@@ -1,0 +1,242 @@
+<% firefly_count = map_size(@fireflies || %{}) %>
+<% swarm_state = @swarm_state || %{} %>
+<% alpha_id = Map.get(swarm_state, :alpha_id) %>
+<% running? = Map.get(swarm_state, :running?, false) %>
+<% bpm = Map.get(swarm_state, :bpm, 96) %>
+<% sync_strength = Map.get(swarm_state, :sync_strength, 0.65) %>
+<% global_filter_hz = Map.get(swarm_state, :global_filter_hz, 2200) %>
+<% global_reverb = Map.get(swarm_state, :global_reverb, 0.22) %>
+<% energy = Map.get(swarm_state, :energy, 0.35) %>
+
+<main
+  id="swarm"
+  phx-hook="FireflyAudio"
+  class="min-h-screen w-full bg-[#050716] text-slate-100 selection:bg-[#ffb86c]/30"
+  phx-click="blink"
+>
+  <div class="mx-auto max-w-5xl px-4 py-8">
+    <div class="flex items-start justify-between gap-6">
+      <div>
+        <div class="text-sm text-slate-300">You are a firefly</div>
+        <div class="mt-2 flex items-center gap-3">
+          <span class="inline-block h-3 w-3 rounded-full" style={"background: #{@color}"}></span>
+          <div class="font-mono text-sm text-slate-300">{@firefly_id}</div>
+          <div class="rounded-full bg-white/5 px-3 py-1 text-xs text-slate-200">
+            {Atom.to_string(@role)}
+          </div>
+        </div>
+        <div class="mt-4 text-sm text-slate-300">
+          Swarm size: <span class="text-slate-100">{firefly_count}</span>
+          <span class="mx-2 text-slate-600">•</span>
+          Alpha: <span class="font-mono text-slate-100">{alpha_id || "—"}</span>
+        </div>
+      </div>
+
+      <div class="w-full max-w-sm rounded-2xl bg-white/5 p-4 ring-1 ring-white/10">
+        <div class="flex items-center justify-between">
+          <div class="text-sm font-semibold text-slate-100">Controls</div>
+          <div class="text-xs text-slate-400">tap anywhere to blink</div>
+        </div>
+
+        <.form
+          for={@form_data}
+          id="swarm-controls"
+          phx-change="controls_change"
+          class="mt-4 grid gap-3"
+        >
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <div class="font-mono">
+              offset: <span id="ff-sync-offset">—</span>ms
+            </div>
+            <div class="font-mono">
+              rtt: <span id="ff-sync-rtt">—</span>ms
+            </div>
+          </div>
+
+          <.input
+            name="role"
+            type="select"
+            label="Role"
+            value={@form_data["role"]}
+            options={Enum.map(@roles, fn r -> {Atom.to_string(r), Atom.to_string(r)} end)}
+          />
+
+          <div class="grid gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-300">Tempo (BPM)</span>
+              <span class="text-xs font-mono text-slate-200">{bpm}</span>
+            </div>
+            <input
+              id="bpm"
+              name="bpm"
+              type="range"
+              min="40"
+              max="220"
+              value={@form_data["bpm"]}
+              class="w-full accent-[#ffb86c]"
+              phx-debounce="60"
+              disabled={@firefly_id != alpha_id}
+            />
+          </div>
+
+          <div class="grid gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-300">Sync strength</span>
+              <span class="text-xs font-mono text-slate-200">
+                {:erlang.float_to_binary(sync_strength, decimals: 2)}
+              </span>
+            </div>
+            <input
+              id="sync_strength"
+              name="sync_strength"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={@form_data["sync_strength"]}
+              class="w-full accent-[#f1fa8c]"
+              phx-debounce="60"
+              disabled={@firefly_id != alpha_id}
+            />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <.input
+              name="scale"
+              type="select"
+              label="Scale"
+              value={@form_data["scale"]}
+              options={Enum.map(@scales, fn s -> {Atom.to_string(s), Atom.to_string(s)} end)}
+              disabled={@firefly_id != alpha_id}
+            />
+
+            <.input
+              name="key"
+              type="select"
+              label="Key"
+              value={@form_data["key"]}
+              options={Enum.map(@keys, fn k -> {Atom.to_string(k), Atom.to_string(k)} end)}
+              disabled={@firefly_id != alpha_id}
+            />
+          </div>
+
+          <div class="grid gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-300">Blink density</span>
+              <span class="text-xs font-mono text-slate-200">
+                {@form_data["blink_density"] || "0.55"}
+              </span>
+            </div>
+            <input
+              id="blink_density"
+              name="blink_density"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={@form_data["blink_density"]}
+              class="w-full accent-[#50fa7b]"
+              phx-debounce="60"
+            />
+          </div>
+
+          <button
+            id="swarm-toggle"
+            type="button"
+            phx-click="toggle_run"
+            class={[
+              "rounded-lg px-3 py-2 text-sm font-semibold ring-1 ring-white/10",
+              @firefly_id == alpha_id && "bg-[#ffb86c]/20 text-[#ffddb6] hover:bg-[#ffb86c]/30",
+              @firefly_id != alpha_id && "bg-white/5 text-slate-400 cursor-not-allowed"
+            ]}
+            disabled={@firefly_id != alpha_id}
+          >
+            {if running?, do: "Stop the Swarm", else: "Let the Fireflies Play"}
+          </button>
+
+          <div class="grid gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-300">Volume (local)</span>
+              <span class="text-xs font-mono text-slate-200" id="volume-readout">—</span>
+            </div>
+            <input
+              id="firefly-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0.75"
+              class="w-full accent-[#50fa7b]"
+            />
+          </div>
+
+          <div class="mt-2 rounded-xl bg-black/20 p-3 ring-1 ring-white/10">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-semibold text-slate-200">Night ambience (alpha)</div>
+              <div class="text-[11px] font-mono text-slate-400">
+                energy: {:erlang.float_to_binary(energy, decimals: 2)}
+              </div>
+            </div>
+
+            <div class="mt-3 grid gap-3">
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-slate-300">Global filter</span>
+                  <span class="text-xs font-mono text-slate-200">{global_filter_hz}Hz</span>
+                </div>
+                <input
+                  id="global_filter_hz"
+                  name="global_filter_hz"
+                  type="range"
+                  min="250"
+                  max="8000"
+                  step="10"
+                  value={@form_data["global_filter_hz"]}
+                  class="w-full accent-[#8be9fd]"
+                  phx-debounce="60"
+                  disabled={@firefly_id != alpha_id}
+                />
+              </div>
+
+              <div class="grid gap-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs text-slate-300">Global reverb</span>
+                  <span class="text-xs font-mono text-slate-200">
+                    {:erlang.float_to_binary(global_reverb, decimals: 2)}
+                  </span>
+                </div>
+                <input
+                  id="global_reverb"
+                  name="global_reverb"
+                  type="range"
+                  min="0"
+                  max="0.6"
+                  step="0.01"
+                  value={@form_data["global_reverb"]}
+                  class="w-full accent-[#bd93f9]"
+                  phx-debounce="60"
+                  disabled={@firefly_id != alpha_id}
+                />
+              </div>
+            </div>
+          </div>
+        </.form>
+      </div>
+    </div>
+
+    <div class="mt-10 rounded-3xl bg-gradient-to-b from-white/5 to-white/0 p-6 ring-1 ring-white/10">
+      <div class="text-sm text-slate-300">Swarm canvas</div>
+      <canvas
+        id="swarm-canvas"
+        phx-hook="FireflySwarmViz"
+        data-fireflies={@fireflies_json}
+        data-self-id={@firefly_id}
+        class="mt-3 h-64 w-full rounded-2xl ring-1 ring-white/10"
+      >
+      </canvas>
+      <p class="mt-3 text-xs text-slate-400">
+        Click/tap to blink and unlock audio. Swipe left/right for filter, up/down for reverb.
+      </p>
+    </div>
+  </div>
+</main>
